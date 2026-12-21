@@ -11,6 +11,7 @@ body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--fg);max-w
 button{font:inherit;font-weight:600;padding:.8rem 1rem;border:2px solid var(--acc);border-radius:.4rem;background:none;color:var(--acc)}
 #read{width:100%;background:var(--acc);color:var(--bg);font-size:1.2rem}
 select{font:inherit;padding:.8rem;max-width:100%}
+#lowBattery{background:#b3261e;color:#fff;font-weight:700;padding:.8rem;border-radius:.4rem}
 h2{font-size:1rem;margin:1.5rem 0 .2rem;border-bottom:3px solid var(--fg)}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 td{padding:.5rem 0;border-bottom:1px solid var(--line)}
@@ -23,6 +24,8 @@ th:last-child{text-align:right}
 <p><label for="track">Tor w laptimerze</label><br><select id="track"><option value="">Wybierz tor</option></select> <button id="setTrack">Ustaw tor</button> <button id="mapBtn">Pokaż mapę</button></p>
 <div id="map" hidden></div>
 <p id="status" role="status"></p>
+<p id="battery">Bateria: brak odczytu</p>
+<p id="lowBattery" role="alert" hidden></p>
 <button id="csv">Pobierz CSV</button>
 <div id="list"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -70,8 +73,22 @@ function render(){
   }
 }
 
+async function readBattery(server){
+  try{
+    const service=await server.getPrimaryService(uuid('180f'));
+    const level=(await (await service.getCharacteristic(uuid('2a19'))).readValue()).getUint8(0);
+    $('battery').textContent=`Bateria: ${level}%`;
+    $('lowBattery').textContent=`Niski stan baterii: ${level}%. Naładuj laptimer.`;
+    $('lowBattery').hidden=level>=15;
+  }catch{
+    $('battery').textContent='Bateria: nie udało się odczytać';
+    $('lowBattery').hidden=true;
+  }
+}
+
 async function readDevice(newId){
   const server=await device.gatt.connect();
+  await readBattery(server);
   const svc=await server.getPrimaryService(uuid('48e7'));
   const ch=n=>svc.getCharacteristic(`0000000${n}-0000-1000-8000-00805f9b34fb`);
   const times=await ch(1), coord=await ch(2), last=await ch(3);
