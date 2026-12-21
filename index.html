@@ -33,8 +33,11 @@ table,h2{background:#10171ed9}
 h2{padding:.5rem;margin-bottom:0;border-bottom-color:var(--acc)}
 td,th{padding-left:.5rem;padding-right:.5rem}
 body{padding-bottom:calc(33vh + 1rem)}
-#anim{position:fixed;left:0;bottom:0;width:100%;height:33vh;object-fit:cover;pointer-events:none}
+#anim{position:fixed;left:0;bottom:0;width:100%;height:33vh;object-fit:cover;cursor:pointer}
+#mute{display:block;margin:0 0 .5rem auto;font-size:1.5rem;padding:.3rem .7rem}
 </style></head><body>
+<img id="anim" src="anim.gif" alt="Stuknij, aby zatrzymać dźwięk">
+<button id="mute"></button>
 <button id="read">Odczytaj z laptimera</button>
 <p><label for="track">Tor w laptimerze</label><br><select id="track"><option value="">Wybierz tor</option></select> <button id="setTrack">Ustaw tor</button> <button id="mapBtn">Pokaż mapę</button></p>
 <div id="map" hidden></div>
@@ -146,6 +149,18 @@ async function run(newId){
   finally{if(device&&device.gatt.connected)device.gatt.disconnect();$('read').disabled=$('setTrack').disabled=false}
 }
 const sound=new Audio('dzwiek.m4a');
+function setMute(off){
+  sound.muted=off;
+  if(off) sound.pause();
+  $('mute').textContent=off?'🔇':'🔊';
+  $('mute').setAttribute('aria-label',off?'Włącz dźwięk':'Wyłącz dźwięk');
+  try{localStorage.setItem('mute',off?'1':'0')}catch{}
+}
+let savedMute=false;
+try{savedMute=localStorage.getItem('mute')==='1'}catch{}
+setMute(savedMute);
+$('mute').onclick=()=>setMute(!sound.muted);
+$('anim').onclick=()=>sound.pause();
 $('read').onclick=()=>{
   sound.currentTime=0;
   sound.play().catch(()=>{});
@@ -212,5 +227,4 @@ render();
     else say('Stuknij „Odczytaj z laptimera”, aby się połączyć.');
   }catch{say('Stuknij „Odczytaj z laptimera”, aby się połączyć.')}
 })();
-</script><img id="anim" src="anim.gif" alt="">
-</body></html>
+</script></body></html>
