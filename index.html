@@ -133,8 +133,15 @@ $('read').onclick=()=>run();
 $('setTrack').onclick=()=>{
   const v=$('track').value;
   if(!v) return say('Najpierw wybierz tor z listy.');
-  const pin=prompt(`Podaj PIN, aby zmienić tor na ${TRACKS[v]}`);
-  if(pin==='1234') run(v); else if(pin!==null) say('Błędny PIN. Tor nie został zmieniony.');
+  let ok=false;
+  try{ok=localStorage.getItem('pinOk')==='1'}catch{}
+  if(!ok){
+    const pin=prompt('Podaj PIN (tylko za pierwszym razem)');
+    if(pin===null) return;
+    if(pin!=='1234') return say('Błędny PIN. Tor nie został zmieniony.');
+    try{localStorage.setItem('pinOk','1')}catch{}
+  }
+  run(v);
 };
 let map;
 function hideMap(){if(map){map.remove();map=null}$('map').hidden=true;$('mapBtn').textContent='Pokaż mapę'}
@@ -160,4 +167,14 @@ $('csv').onclick=()=>{
 };
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 render();
+
+// Automatyczne łączenie z wcześniej sparowanym laptimerem (jeśli Chrome na to pozwala)
+(async()=>{
+  try{
+    const known=await navigator.bluetooth.getDevices();
+    device=known.find(d=>d.name&&d.name.toLowerCase()==='m104110');
+    if(device) await run();
+    else say('Stuknij „Odczytaj z laptimera”, aby się połączyć.');
+  }catch{say('Stuknij „Odczytaj z laptimera”, aby się połączyć.')}
+})();
 </script></body></html>
