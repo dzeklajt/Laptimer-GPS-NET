@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Moje okrążenia</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+#map{height:60vh;margin-top:.5rem}
+:root{color-scheme:light dark;--bg:#fff;--fg:#14202b;--line:#c9d1d8;--acc:#0057b8;--best:#7a2fd0}
+@media(prefers-color-scheme:dark){:root{--bg:#10171e;--fg:#eef2f5;--line:#34424f;--acc:#6db2ff;--best:#c99bff}}
+body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--fg);max-width:34rem;margin:auto;padding:1rem}
+button{font:inherit;font-weight:600;padding:.8rem 1rem;border:2px solid var(--acc);border-radius:.4rem;background:none;color:var(--acc)}
+#read{width:100%;background:var(--acc);color:var(--bg);font-size:1.2rem}
+select{font:inherit;padding:.8rem;max-width:100%}
+h2{font-size:1rem;margin:1.5rem 0 .2rem;border-bottom:3px solid var(--fg)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td{padding:.5rem 0;border-bottom:1px solid var(--line)}
+td:last-child{text-align:right;font-size:1.3rem}
+.best td{color:var(--best);font-weight:700}
+</style></head><body>
+<button id="read">Odczytaj z laptimera</button>
+<p><label for="track">Tor w laptimerze</label><br><select id="track"><option value="">Wybierz tor</option></select> <button id="setTrack">Ustaw tor</button> <button id="mapBtn">Pokaż mapę</button></p>
+<div id="map" hidden></div>
+<p id="status" role="status"></p>
+<button id="csv">Pobierz CSV</button>
+<div id="list"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const uuid=n=>`0000${n}-0000-1000-8000-00805f9b34fb`;
+const TRACKS={'1FA60A6E0DCEE2971FA5FFDE0DCEDA84':'Białystok','1E1C926E0D8AD6031E1C989D0D8AD7B0':'Biłgoraj','1FA952E80AC461351FA958200AC45AFA':'Bydgoszcz','1E6006E70C3E1CDA1E5FFF7C0C3E1D89':'Kielce','204B25D109A6A758204B212C09A6AC01':'Koszalin','1EEBDC5B0BA492121EEBDB310BA48663':'Łódź','1F4279730C4D76D61F4273390C4D77D5':'Modlin','1E9447B30AF2E64C1E9448B10AF2CF37':'MX Adrenaline','1E53D5FD0A22F14E1E53DF2D0A22F53B':'MX Borów','1DFE9ED20B86F1CB1DFEAA540B86F06E':'MX DG Piaskowy','1DFEE3C20B873EA21DFEEF1F0B873317':'MX DG Twardy','1EC69089099A88731EC688F4099A9F21':'MX Głogów','1E36150309EC1FD31E361BA509EC1C16':'MX Grzesiek','1EDF69EF09C036731EDF61CC09C03C12':'MX Kacze Doły Duży','1EDF9C6009C074081EDFA5B609C07822':'MX Kacze Doły Piaskowy','1E7F9A530A2CC5C91E7FA0780A2CD318':'MX KKS Polonia','1E9982880A20AB391E9983090A20B27A':'MX Kosinowo','1DD9F1CC0B1F0B791DD9ECE10B1F10AC':'MX Szczejkowice','1EEE446C09D970011EEE482709D95F5F':'MX Wilkowice Duży','1EEE1B8C09D954A01EEE14F209D94E56':'MX Wilkowice Mały','1E298D830A2A54E81E29937E0A2A3E5A':'MX Zębkowice','1AA663950748284F1AA6626E07481E90':'Pamposa','1AA63C6D0747DFD71AA63A3F0747D31C':'Pamposa 2','1C3254480A294E531C3252060A294338':'Pannoniaring','1F3EB97E0A0478A11F3EAF7A0A047851':'Poznań','204B18750B27397B204B109B0B2737CE':'Pszczółki','1EA5A5080C9B28771EA59F050C9B23FC':'Radom','1E1E0C690AC986F71E1E04100AC97E12':'Silesia','1CA4A8030A78E99C1CA4A2CB0A78FB4A':'Slovakiaring','1EEC12A10C79518E1EEC13BE0C796D48':'Słomczyn','1EF55463094C5B4B1EF54C9B094C5E41':'Stary Kisielin','1D9E41B80B208D291D9E47330B2091A6':'Trinec Steel Ring','1F9A2F890B0D471B1F9A292B0B0D4560':'Toruń Awix'};
+const KEY='crossings', TICKS=500, BREAK=10*60*TICKS;
+const $=id=>document.getElementById(id);
+const say=t=>$('status').textContent=t;
+let device;
+function load(){try{return JSON.parse(localStorage.getItem(KEY))||{}}catch{return {}}}
+function save(d){try{localStorage.setItem(KEY,JSON.stringify(d));return true}catch{return false}}
+
+// Sesja kończy się po 10 minutach przerwy albo po zmianie toru
+function sessions(){
+  const out=[];let prev,s;
+  for(const [t,track] of Object.entries(load()).map(([t,k])=>[+t,k]).sort((a,b)=>a[0]-b[0])){
+    if(!s||t-prev>BREAK||track!==s.track) out.push(s={track,start:t,laps:[]});
+    else s.laps.push({at:t,d:t-prev});
+    prev=t;
+  }
+  return out.filter(s=>s.laps.length).reverse();
+}
+const date=t=>new Date(t*1000/TICKS);
+const lap=d=>{const ms=d*1000/TICKS;return `${Math.floor(ms/60000)}:${((ms%60000)/1000).toFixed(3).padStart(6,'0').replace('.',',')}`};
+
+function render(){
+  $('list').textContent='';
+  for(const s of sessions()){
+    const best=Math.min(...s.laps.map(l=>l.d));
+    const h=document.createElement('h2');
+    h.textContent=`${s.track}, ${date(s.start).toLocaleString('pl-PL',{dateStyle:'medium',timeStyle:'short'})}`;
+    const tb=document.createElement('table');
+    s.laps.forEach((l,i)=>{
+      const r=tb.insertRow();if(l.d===best)r.className='best';
+      r.insertCell().textContent=i+1;
+      r.insertCell().textContent=l.d===best?'najlepsze':'+'+((l.d-best)/TICKS).toFixed(3).replace('.',',');
+      r.insertCell().textContent=lap(l.d);
+    });
+    $('list').append(h,tb);
+  }
+}
+
+async function readDevice(newId){
+  const server=await device.gatt.connect();
+  const svc=await server.getPrimaryService(uuid('48e7'));
+  const ch=n=>svc.getCharacteristic(`0000000${n}-0000-1000-8000-00805f9b34fb`);
+  const times=await ch(1), coord=await ch(2), last=await ch(3);
+  const c=await coord.readValue();
+  const id=Array.from({length:c.byteLength},(_,i)=>i).map(i=>c.getUint8(i).toString(16).padStart(2,'0')).join('').toUpperCase();
+  const track=TRACKS[id]||'Nieznany tor';
+  const n=await last.readValue();
+  const newest=n.byteLength?Number(n.getBigInt64(0,false)):0;
+  const data=load();let added=0;
+  for(let i=0;i<256;i++){
+    say(`Czytam: ${Math.round(i/2.56)}%`);
+    const v=await times.readValue();
+    const t=Number(v.getBigInt64(1,false));
+    if(t>0&&!data[t]){data[t]=track;added++}
+    if(t===newest)break;
+  }
+  if(!save(data))throw new Error('telefon nie pozwolił zapisać danych');
+  render();
+  $('track').value=TRACKS[id]?id:'';
+  if(!newId) return say(`Tor: ${track}. Nowe przejazdy przez metę: ${added}`);
+  await coord.writeValueWithResponse(new Uint8Array(newId.match(/../g).map(h=>parseInt(h,16))));
+  const check=new Uint8Array((await coord.readValue()).buffer);
+  if([...check].map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase()!==newId) throw new Error('laptimer nie przyjął nowego toru');
+  $('track').value=newId;if(map)showMap();
+  say(`Ustawiono tor: ${TRACKS[newId]}`);
+}
+
+for(const [v,name] of Object.entries(TRACKS).sort((a,b)=>a[1].localeCompare(b[1],'pl'))) $('track').add(new Option(name,v));
+async function run(newId){
+  if(!navigator.bluetooth)return say('Ta przeglądarka nie obsługuje Bluetooth. Otwórz stronę w Chrome na Androidzie.');
+  $('read').disabled=$('setTrack').disabled=true;
+  try{
+    device=device||await navigator.bluetooth.requestDevice({filters:[{services:[uuid('48e7')]}],optionalServices:[uuid('180f')]});
+    for(let i=1;;i++){
+      say('Łączę…');
+      try{await readDevice(newId);break}catch(e){if(i===5)throw e}
+    }
+  }catch(e){say(`Nie udało się odczytać: ${e.message}. Sprawdź, czy laptimer jest włączony, i spróbuj ponownie.`)}
+  finally{if(device&&device.gatt.connected)device.gatt.disconnect();$('read').disabled=$('setTrack').disabled=false}
+}
+$('read').onclick=()=>run();
+$('setTrack').onclick=()=>{
+  const v=$('track').value;
+  if(!v) return say('Najpierw wybierz tor z listy.');
+  const pin=prompt(`Podaj PIN, aby zmienić tor na ${TRACKS[v]}`);
+  if(pin==='1234') run(v); else if(pin!==null) say('Błędny PIN. Tor nie został zmieniony.');
+};
+let map;
+function hideMap(){if(map){map.remove();map=null}$('map').hidden=true;$('mapBtn').textContent='Pokaż mapę'}
+function showMap(){
+  const v=$('track').value;
+  if(!v) return say('Najpierw wybierz tor z listy.');
+  if(!window.L) return say('Mapa wymaga internetu. Połącz się z siecią i odśwież stronę.');
+  hideMap();
+  const [a,b,c,d]=v.match(/.{8}/g).map(h=>parseInt(h,16)/1e7);
+  $('map').hidden=false;$('mapBtn').textContent='Ukryj mapę';
+  map=L.map('map').setView([(a+c)/2,(b+d)/2],17);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap'}).addTo(map);
+  L.polyline([[a,b],[c,d]],{color:'red',weight:5}).addTo(map);
+}
+$('mapBtn').onclick=()=>map?hideMap():showMap();
+$('track').onchange=()=>{if(map)showMap()};
+$('csv').onclick=()=>{
+  let out='\ufefftor;data;godzina;okrążenie;czas\n';
+  for(const s of sessions())s.laps.forEach((l,i)=>out+=`${s.track};${date(l.at).toLocaleDateString('pl-PL')};${date(l.at).toLocaleTimeString('pl-PL')};${i+1};${lap(l.d)}\n`);
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([out],{type:'text/csv'}));
+  a.download='okrazenia.csv';a.click();
+};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+render();
+</script></body></html>
